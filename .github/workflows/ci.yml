@@ -1,4 +1,4 @@
-name: 3v3nTr4cer CI
+name: HTTP worker tests
 
 on:
   push:
@@ -19,19 +19,7 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install dependencies
-        run: |
-          python -m venv .venv
-          source .venv/bin/activate
-          pip install --upgrade pip
-          pip install -r deploy/requirements.txt
-          pip install -e .
-          pip install pytest
-
       - name: Run tests
-        env:
-          PYTHONPATH: src
         run: |
-          source .venv/bin/activate
-          pytest src/tests/tests.py -q
-
+          python -m pip install -e .
+          python -m unittest discover -s src/tests -v

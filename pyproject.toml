@@ -1,3 +1,14 @@
 [build-system]
-requires = ["setuptools>=68", "wheel", "pybind11>=2.11"]
+requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
+
+[project]
+name = "3v3ntr4cer"
+version = "0.1.0"
+description = "A small asynchronous HTTP worker pool."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["httpx"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
