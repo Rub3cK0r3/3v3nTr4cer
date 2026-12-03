@@ -19,12 +19,7 @@ from .base_model import Base
 # They are just some of the fields that the Event model has, but they are the most important ones. The rest of the fields are optional and can be missing.
 REQUIRED_EVENT_FIELDS = ["id", "app_name", "type", "payload"]
 
-# SPOILER: All these Models are used in the API endpoints, but they are not used in the database. 
-# The database models are defined in the 'Event' and 'DeadLetterEvent' classes. 
-# The 'EventCreate' and 'EventResponse' classes are used to validate the data that is sent to and received from the API endpoints.
-# Also as expected, they all portray the same data structure, but they are used in different contexts. The 'EventCreate' class is used to 
-# validate the data that is sent to the API endpoint when creating a new event, while the 'EventResponse' class is used to validate the data that 
-# is received from the API endpoint when retrieving an event.
+# EventCreate validates incoming API payloads; EventResponse serializes stored events.
 
 class Event(Base):
     __tablename__ = "events"
@@ -84,37 +79,6 @@ class EventResponse(BaseModel):
     model_config = {
         "from_attributes": True 
     }
-
-
-class DeadLetterEvent(Base):
-    """
-    Comment block in Spanish:
-
-    Registro duradero para eventos que ya no pueden procesarse.
-
-    Esta tabla funciona como una dead-letter queue (DLQ) en PostgreSQL: en vez
-    de perder el mensaje tras agotar los reintentos, lo guardamos con contexto
-    de fallo (número de reintentos, último error, payload original y metadatos).
-    """
-    __tablename__ = "dead_letter_events"
-
-    id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    original_event_id: Mapped[str] = mapped_column(String(64), nullable=False)
-    app_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    event_type: Mapped[str] = mapped_column(String(100), nullable=False)
-    severity: Mapped[str] = mapped_column(String(10), nullable=False)
-    payload: Mapped[dict] = mapped_column(JSONB, nullable=False)
-    retries: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    last_error: Mapped[str | None] = mapped_column(Text)
-    timestamp: Mapped[int | None] = mapped_column(BigInteger)
-    resource: Mapped[str | None] = mapped_column(Text)
-    referrer: Mapped[str | None] = mapped_column(Text)
-    dead_lettered_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
-
-
-Index("idx_dead_letter_app_name", DeadLetterEvent.app_name)
-Index("idx_dead_letter_severity", DeadLetterEvent.severity)
-Index("idx_dead_letter_dead_lettered_at", DeadLetterEvent.dead_lettered_at)
 
 
 class EventOutbox(Base):

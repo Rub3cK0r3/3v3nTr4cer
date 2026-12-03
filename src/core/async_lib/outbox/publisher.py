@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from contracts.events import EventOutbox
 from core.backend.database import engine
+from core.async_lib.async_manager import AsyncManager
 
 PublisherHandler = Callable[[dict[str, Any]], Awaitable[None]]
 
@@ -32,6 +33,14 @@ class OutboxPublisher:
         self.poll_interval = poll_interval
         self.stale_after_seconds = stale_after_seconds
         self._stop_event = asyncio.Event()
+        self._manager = AsyncManager(worker_count=4, max_queue_size=batch_size)
+        self._started = False
+
+    async def start(self) -> None:
+        if self._started:
+            return
+        await self._manager.start(self._publish_job)
+        self._started = True
 
     def claim_pending(self) -> list[str]:
         """Claim pending messages and recover stale processing claims atomically."""
@@ -58,37 +67,69 @@ class OutboxPublisher:
             return ids
 
     async def publish_batch(self) -> int:
+        await self.start()
         claimed_ids = self.claim_pending()
-        published = 0
+        completions: list[asyncio.Future[bool]] = []
         for outbox_id in claimed_ids:
+            completion = asyncio.get_running_loop().create_future()
+            completions.append(completion)
+            await self._manager.enqueue((outbox_id, completion))
+        if not completions:
+            return 0
+        return sum(await asyncio.gather(*completions))
+
+    async def _publish_job(self, job: tuple[str, asyncio.Future[bool]]) -> None:
+        outbox_id, completion = job
+        try:
+            completion.set_result(await self._publish_one(outbox_id))
+        except Exception as exc:
+            completion.set_exception(exc)
+
+    async def _publish_one(self, outbox_id: str) -> bool:
+        with Session(engine) as session:
+            row = session.get(EventOutbox, outbox_id)
+            if row is None:
+                return False
+            payload = row.payload
+            event_id = row.event_id
+            attempts = row.attempts
+
+        try:
+            await self.handler(payload)
+        except Exception as exc:
             with Session(engine) as session:
                 row = session.get(EventOutbox, outbox_id)
-                if row is None:
-                    continue
-                try:
-                    await self.handler(row.payload)
-                except Exception as exc:
+                if row is not None:
                     row.status = "failed"
                     row.last_error = str(exc)
                     session.commit()
-                    logger.bind(event_id=row.event_id, retry_count=row.attempts, pipeline_stage="outbox").error(
-                        "Outbox publication failed: {}", exc
-                    )
-                    continue
+            logger.bind(event_id=event_id, retry_count=attempts, pipeline_stage="outbox").error(
+                "Outbox publication failed: {}", exc
+            )
+            return False
+
+        with Session(engine) as session:
+            row = session.get(EventOutbox, outbox_id)
+            if row is not None:
                 row.status = "published"
                 row.published_at = int(time() * 1000)
                 row.last_error = None
                 session.commit()
-                published += 1
-        return published
+                return True
+            return False
 
     async def run_forever(self) -> None:
-        while not self._stop_event.is_set():
-            await self.publish_batch()
-            try:
-                await asyncio.wait_for(self._stop_event.wait(), timeout=self.poll_interval)
-            except asyncio.TimeoutError:
-                continue
+        await self.start()
+        try:
+            while not self._stop_event.is_set():
+                await self.publish_batch()
+                try:
+                    await asyncio.wait_for(self._stop_event.wait(), timeout=self.poll_interval)
+                except asyncio.TimeoutError:
+                    continue
+        finally:
+            await self._manager.stop()
+            self._started = False
 
     def stop(self) -> None:
         self._stop_event.set()

@@ -2,43 +2,40 @@
 
 ## What it is
 
-`3v3nTr4cer` is a FastAPI and PostgreSQL event-observability MVP. It authenticates
-clients with JWT, validates and stores application events, creates severity-based
-alerts, and processes durable Outbox messages asynchronously.
+`3v3nTr4cer` is a small FastAPI event-ingestion service backed by PostgreSQL.
+Public writes enter a transactional outbox; a bounded C++17 worker pool calls
+the internal persistence route with `httpx`.
 
-## Technical achievements
+## Technical choices
 
-- Kept FastAPI as the single public event-ingestion boundary.
-- Used a PostgreSQL Outbox instead of adding a broker prematurely.
-- Wrote event and Outbox records atomically in one transaction.
-- Implemented `FOR UPDATE SKIP LOCKED` batch claiming and stale-claim recovery.
-- Added capped exponential retries and direct DLQ routing for permanent failures.
-- Preserved at-least-once delivery with event-ID idempotency.
-- Kept `AsyncManager` generic and free of business/database logic.
+- PostgreSQL is both the system of record and durable handoff.
+- The accepted event payload is committed durably to the outbox before delivery.
+- `FOR UPDATE SKIP LOCKED` lets publishers claim work without duplicate claims.
+- Event IDs make internal persistence idempotent.
+- Python owns HTTP delivery and capped exponential retries; C++ coordinates the
+  bounded worker queue.
 
 ## Failure handling
 
-Transient processor failures retry with a capped exponential delay. Permanent HTTP
-client failures go directly to the DLQ. Publisher failures are recorded on the
-Outbox row, while stale processing records can be reclaimed after a crash.
+Transient HTTP errors are retried by the worker. After retries are exhausted,
+the outbox row is marked failed with its last error. Failed rows remain available
+for inspection, but automatic replay and a DLQ are intentionally out of scope.
 
-## Honest limitations
+## Limitations
 
-The demo publisher runs inside the backend process, internal service authentication
-uses a configurable shared token, and the current deployment is intended for local
-demonstration. Production work would add secret management, metrics/tracing,
-independent publisher scaling, and a stricter migration rollout process.
+The publisher runs in the backend process, and the worker queue itself is
+in-memory. PostgreSQL is the durable boundary. Internal calls use a shared token;
+production deployment still needs managed secrets, metrics, and an operational
+workflow for replaying failed outbox rows.
 
 ## Typical questions
 
-**Why Outbox instead of Kafka or RabbitMQ?** PostgreSQL is already the system of
-record, so the Outbox solves the dual-write problem with less operational overhead.
+**Why an outbox instead of Kafka or RabbitMQ?** PostgreSQL is already the system
+of record, so the outbox avoids a dual-write failure without another service.
 
-**What does at-least-once mean here?** A message can be delivered again after a
-publisher crash, so consumers use `event_id` to avoid duplicate effects.
+**Why keep a native worker queue?** It provides bounded concurrent dispatch for
+I/O-bound handlers while keeping event validation, retries, and HTTP behavior in
+Python.
 
-**Why is AsyncManager not the durable queue?** Its queue is process-local memory;
-the Outbox is the durable boundary that survives restarts.
-
-**What happens after a worker exhausts retries?** The original payload and failure
-metadata are persisted in `dead_letter_events` for inspection and replay decisions.
+**What happens after retries are exhausted?** The outbox row stays in PostgreSQL
+with status `failed` and the last error. There is no separate DLQ service.

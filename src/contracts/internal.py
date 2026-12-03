@@ -1,6 +1,6 @@
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 
 class PipelineEventIn(BaseModel):
@@ -12,18 +12,6 @@ class PipelineEventIn(BaseModel):
     timestamp: int | None = None
     resource: str | None = None
     referrer: str | None = None
-
-
-class DeadLetterEventIn(PipelineEventIn):
-    retries: int = 0
-    last_error: str | None = None
-
-
-class PipelineAlertIn(BaseModel):
-    id: str | None = None
-    severity: str
-    resource: str | None = None
-    payload: dict[str, Any] = Field(default_factory=dict)
 
 
 class HealthResponse(BaseModel):

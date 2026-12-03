@@ -7,7 +7,6 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from contracts.alerts import ALERT_SEVERITIES, Alert
 from contracts.events import Event, EventCreate, EventOutbox
 
 
@@ -20,13 +19,19 @@ def get_event(db: Session, event_id: str) -> Event | None:
 
 
 def create_event(db: Session, payload: EventCreate) -> Event:
-    """Persist an event and its Outbox record in one transaction."""
+    """Queue an event for durable delivery by the worker pool."""
     existing_event = db.get(Event, payload.id)
     if existing_event is not None:
         return existing_event
 
     event_data = payload.model_dump()
     event = Event(**event_data, received_at=event_data["timestamp"])
+    existing_outbox = db.execute(
+        select(EventOutbox).where(EventOutbox.event_id == event.id)
+    ).scalars().first()
+    if existing_outbox is not None:
+        return event
+
     outbox_payload = {
         "id": event.id,
         "app_name": event.app_name,
@@ -45,28 +50,13 @@ def create_event(db: Session, payload: EventCreate) -> Event:
         status="pending",
         created_at=int(time() * 1000),
     )
-    db.add(event)
     db.add(outbox)
-
-    if event.severity in ALERT_SEVERITIES:
-        db.add(
-            Alert(
-                id=event.id,
-                severity=event.severity,
-                resource=event.resource,
-                payload=event_data,
-                created_at=event.received_at,
-            )
-        )
 
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
         existing_event = db.get(Event, event.id)
-        if existing_event is None:
-            raise
-        return existing_event
-
-    db.refresh(event)
+        if existing_event is not None:
+            return existing_event
     return event

@@ -122,33 +122,6 @@ INSERT INTO events (
  'uuid-5566-7788-9900', 'fr-FR', 'MacIntel', 'MacOS', '13.0',
  'Chrome', '110.0.5481.178', 'FR', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 13_0)...', 'Desktop');
 
-CREATE TABLE IF NOT EXISTS alerts (
-    id VARCHAR(64) PRIMARY KEY,
-    severity VARCHAR(10) NOT NULL,
-    resource TEXT,
-    payload JSON,
-    created_at BIGINT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS dead_letter_events (
-    id VARCHAR(64) PRIMARY KEY,
-    original_event_id VARCHAR(64) NOT NULL,
-    app_name VARCHAR(255) NOT NULL,
-    event_type VARCHAR(100) NOT NULL,
-    severity VARCHAR(10) NOT NULL,
-    payload JSON NOT NULL,
-    retries INTEGER NOT NULL DEFAULT 0,
-    last_error TEXT,
-    timestamp BIGINT,
-    resource TEXT,
-    referrer TEXT,
-    dead_lettered_at BIGINT NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_dead_letter_app_name ON dead_letter_events(app_name);
-CREATE INDEX IF NOT EXISTS idx_dead_letter_severity ON dead_letter_events(severity);
-CREATE INDEX IF NOT EXISTS idx_dead_letter_dead_lettered_at ON dead_letter_events(dead_lettered_at);
-
 CREATE TABLE IF NOT EXISTS users (
     id SERIAL PRIMARY KEY,
     username VARCHAR(255) UNIQUE NOT NULL,

@@ -35,7 +35,6 @@ services:
       DATABASE_URL: postgresql://devuser:devpass@db:5432/eventdb
       SECRET_KEY: dev-secret-key
       INTERNAL_TOKEN: dev-internal-token
-      OUTBOX_PUBLISHER_ENABLED: "true"
     ports:
       - "8000:8000"
 

@@ -6,7 +6,6 @@ from sqlalchemy import engine_from_config, pool
 
 from contracts.base_model import Base
 from contracts import events  # noqa: F401
-from contracts import alerts  # noqa: F401
 
 config = context.config
 database_url = os.getenv("DATABASE_URL")
